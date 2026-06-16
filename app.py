@@ -1,53 +1,58 @@
+import requests
 from datetime import datetime
 
-# Define the minimum time required to transfer planes at Helsinki Airport (40 minutes)
 MINIMUM_CONNECTION_TIME_MINUTES = 40
 
-# Inbound flight from Asia
-inbound_flight = {
-    "flight_number": "AY074",
-    "origin": "NRT",
-    "destination": "HEL",
-    "scheduled_arrival": datetime(2026, 6, 16, 15, 0),   # 15:00 (3:00 PM)
-    "estimated_arrival": datetime(2026, 6, 16, 15, 45)   # 15:45 (3:45 PM) due to delay
-}
-
-# Outbound short-haul connecting flight to Europe
-connecting_flight = {
-    "flight_number": "AY133",
-    "origin": "HEL",
-    "destination": "LHR",
-    "scheduled_departure": datetime(2026, 6, 16, 16, 15) # 16:15 (4:15 PM)
-}
-
-# Customer record matching the modern IATA Order standard
-passenger_order = {
-    "order_id": "ORD-99X8A",
-    "passenger_name": "Aradhya Khanal",
-    "tier": "Finnair Plus Gold",
-    "connecting_flight_number": "AY133",
-    "status": "CONFIRMED"
-}
-
-# Operational Math: Calculate the available connection window in minutes
-transit_window = connecting_flight["scheduled_departure"] - inbound_flight["estimated_arrival"]
-transit_minutes = transit_window.total_seconds() / 60
-
-print("=== AERONEXUS PASSENGER TRANSIT MONITOR ===")
-print(f"Passenger: {passenger_order['passenger_name']}")
-print(f"Available Connection Window: {int(transit_minutes)} minutes") 
-
-# Disruption Evaluation Core
-if transit_minutes < MINIMUM_CONNECTION_TIME_MINUTES:
-    print("\n❌ ALERT: MISSED CONNECTION DETECTED")
+def fetch_live_flights():
+    print("🛰️ Connecting to OpenSky Network Live API...")
     
-    # Update the modern IATA order status dynamically
-    passenger_order["status"] = "DISRUPTED_REBOOK_REQUIRED"
+    # Geographical bounding box roughly covering the Nordic region tracking zone
+    # lat_min, lat_max, lon_min, lon_max
+    params = {
+        "lamin": 59.0,
+        "lamax": 61.5,
+        "lomin": 23.0,
+        "lomax": 26.5
+    }
     
-    # Append an electronic compensation amenity to their digital profile
-    passenger_order["compensation_voucher"] = "HEL_LOUNGE_PASS_25EUR"
+    url = "https://opensky-network.org/api/states/all"
     
-    print(f"--> System Action: Order status mutated to: {passenger_order['status']}")
-    print(f"--> System Action: Appended compensation: {passenger_order['compensation_voucher']}")
-else:
-    print("\n✅ STATUS: Transit connection window is secure.")
+    try:
+        response = requests.get(url, params=params, timeout=10)
+        
+        if response.status_code == 200:
+            data = response.json()
+            states = data.get("states", [])
+            print(f"✅ Successfully ingested {len(states)} live aircraft signatures in tracking zone.\n")
+            return states
+        else:
+            print(f"❌ API Error: Received status code {response.status_code}")
+            return []
+            
+    except requests.exceptions.RequestException as e:
+        print(f"❌ Network Error: Could not connect to flight tracking server. Details: {e}")
+        return []
+
+def parse_live_traffic():
+    live_aircraft = fetch_live_flights()
+    
+    print("=== LIVE HEL-VANTAA HUB TRAFFIC ANALYSIS ===")
+    if not live_aircraft:
+        print("No active flight vectors captured in this sweep.")
+        return
+        
+    # OpenSky data format returns a list of vectors.
+    # index 0 = ICAO 24-bit address, index 1 = Callsign, index 2 = Country of origin, index 5 = Longitude, index 6 = Latitude
+    for aircraft in live_aircraft[:5]:  # Let's inspect the first 5 active planes for tracking
+        callsign = aircraft[1].strip() if aircraft[1] else "UNKNOWN"
+        country = aircraft[2]
+        longitude = aircraft[5]
+        latitude = aircraft[6]
+        
+        print(f"✈️ Aircraft Tracker Reference: {callsign}")
+        print(f"   Origin Country: {country}")
+        print(f"   Coordinates: Lat {latitude}, Lon {longitude}")
+        print("-" * 40)
+
+if __name__ == "__main__":
+    parse_live_traffic()
